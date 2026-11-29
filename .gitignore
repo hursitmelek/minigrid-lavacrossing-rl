@@ -1,0 +1,32 @@
+# Python
+__pycache__/
+*.pyc
+
+# Virtual environments
+venv/
+.venv/
+
+# Editors
+.idea/
+.vscode/
+
+# OS files
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# LaTeX build artefacts (report/main.pdf itself is tracked)
+*.aux
+*.fdb_latexmk
+*.fls
+*.bbl
+*.blg
+*.out
+*.synctex.gz
+*.tmp
+report/*.log
+report/build.log
+
+# Note: results/ and docs/videos/ are tracked on purpose. They hold the numbers
+# reported in the paper, the report figures, and the clips the project website
+# embeds, so do not add them here.

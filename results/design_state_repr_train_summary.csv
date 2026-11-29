@@ -1,0 +1,21 @@
+layout,method,value,converge_mean,converge_std,n_converged,n_seeds,lava_mean,lava_std,lava_last_mean,lava_last_std
+0,qlearning,xy_dir (default),125.4,3.85,5,5,2.86,0.23,0.0,0.0
+0,qlearning,egocentric,161.4,112.77,5,5,4.66,7.44,0.1,0.14
+0,sarsa,xy_dir (default),117.0,7.38,5,5,2.2,0.38,0.25,0.31
+0,sarsa,egocentric,121.4,34.56,5,5,1.2,0.74,0.0,0.0
+1,qlearning,xy_dir (default),103.8,0.84,5,5,0.98,0.19,0.15,0.22
+1,qlearning,egocentric,102.4,1.67,5,5,0.84,0.17,0.35,0.42
+1,sarsa,xy_dir (default),105.0,2.45,5,5,1.1,0.25,0.05,0.11
+1,sarsa,egocentric,102.4,2.3,5,5,0.82,0.16,0.0,0.0
+2,qlearning,xy_dir (default),116.8,1.3,5,5,2.38,0.24,0.15,0.14
+2,qlearning,egocentric,609.0,270.14,3,5,33.36,17.85,25.05,24.01
+2,sarsa,xy_dir (default),113.2,0.84,5,5,2.1,0.24,0.45,0.21
+2,sarsa,egocentric,329.33,107.64,3,5,10.02,1.07,7.9,3.15
+3,qlearning,xy_dir (default),120.2,15.27,5,5,3.32,0.55,1.6,1.02
+3,qlearning,egocentric,259.4,162.31,5,5,5.2,1.13,3.7,2.01
+3,sarsa,xy_dir (default),109.2,1.92,5,5,1.56,0.24,0.5,0.31
+3,sarsa,egocentric,190.6,118.93,5,5,2.48,0.7,0.9,1.14
+4,qlearning,xy_dir (default),174.6,73.6,5,5,2.08,0.39,0.45,0.62
+4,qlearning,egocentric,108.2,9.58,5,5,1.24,0.79,0.1,0.14
+4,sarsa,xy_dir (default),178.8,63.84,5,5,1.92,0.19,0.25,0.18
+4,sarsa,egocentric,113.8,9.52,5,5,1.42,0.46,0.05,0.11

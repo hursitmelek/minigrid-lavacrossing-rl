@@ -1,0 +1,9 @@
+# Versions the reported results were produced with, on Python 3.9.13.
+gymnasium==1.1.1
+minigrid==3.0.0
+numpy==2.0.2
+pandas==2.3.3
+matplotlib==3.9.4
+pillow==11.3.0          # record_videos.py draws the captions with it
+imageio==2.37.2
+imageio-ffmpeg==0.6.0   # mp4 encoder for record_videos.py

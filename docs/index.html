@@ -1,0 +1,545 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Reinforcement Learning for MiniGrid LavaCrossing</title>
+<meta name="description" content="Tabular Q-learning and SARSA on MiniGrid LavaCrossing, compared against a random agent, BFS and value iteration. CMP4501 course project, Bahcesehir University.">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<header>
+  <h1>Reinforcement Learning for<br>MiniGrid LavaCrossing</h1>
+  <p class="course">CMP4501 Introduction to Artificial Intelligence and Expert Systems
+    &middot; Bah&ccedil;e&#351;ehir University &middot; Fall 2026 &middot; Group 6</p>
+  <p class="authors">Ada Ela Do&#287;rus&ouml;z &middot; Yaz &Ccedil;ak&#305;r &middot; Hur&#351;it Melek</p>
+  <nav class="links">
+    <a href="report.pdf">Report (PDF)</a>
+    <a href="https://github.com/hursitmelek/minigrid-lavacrossing-rl">Code</a>
+    <a href="https://minigrid.farama.org/environments/minigrid/CrossingEnv/">Environment</a>
+  </nav>
+</header>
+
+<main>
+
+<figure>
+  <video src="videos/mainexperiment_aftertraining/L2_main_qlearning_greedy_seed0_budget1000_greedy_episodes1.mp4"
+         autoplay loop muted playsinline></video>
+  <figcaption>Q-learning after 1,000 training episodes on layout 2. It crosses the lava in 14 steps,
+    the same length BFS finds with full knowledge of the map.</figcaption>
+</figure>
+
+<section>
+  <h2>Abstract</h2>
+  <p>We compare tabular Q-learning and SARSA on <code>MiniGrid-LavaCrossingS9N1-v0</code>, where an
+    agent has to cross a single lethal lava barrier through one narrow opening using only turns and
+    forward moves. Most transitions give no reward, and an exploratory step into the lava ends the
+    episode immediately, so credit assignment is not trivial even though each fixed layout is
+    deterministic.</p>
+  <p>Across five layouts, five agent seeds per layout, 1,000 training episodes and 100 greedy
+    evaluation episodes per run, both methods reached 100% success, a mean return of
+    0.9617 &plusmn; 0.0021 and 13.8 &plusmn; 0.8 steps, matching BFS and value iteration. The
+    difference between them showed up during learning rather than in the final policy: SARSA
+    converged after 124.6 &plusmn; 38.3 episodes against 128.2 &plusmn; 39.5, and ended 1.78% of its
+    training episodes in lava against 2.32%. Eight one-factor experiments show which design choices
+    the result actually depends on.</p>
+</section>
+
+<section>
+  <h2>The environment</h2>
+  <p>A 9&times;9 room is split by one lava stream with a single safe opening. The agent starts on one
+    side, the goal sits on the other, and the opening moves with the layout seed. The agent reads a
+    symbolic state rather than pixels: its grid position and the direction it faces.</p>
+  <figure>
+    <img src="figures/env_S9N1_layouts.png"
+         alt="The five fixed LavaCrossing layouts used in the experiments">
+    <figcaption>The five layouts, fixed by seeds 0 to 4. The red triangle is the agent, the green
+      cell is the goal, the orange cells are lava. Each policy is trained and evaluated on one
+      layout.</figcaption>
+  </figure>
+  <h3>As an MDP</h3>
+  <dl>
+    <dt>States</dt>
+    <dd>9 &times; 9 &times; 4 = 324 indices, one per position and facing direction.</dd>
+    <dt>Actions</dt>
+    <dd>Turn left, turn right, move forward. MiniGrid's four unused actions are dropped.</dd>
+    <dt>Transitions</dt>
+    <dd>Deterministic within a layout. A wall blocks a forward move; lava and the goal end the
+      episode.</dd>
+    <dt>Reward</dt>
+    <dd>1 &minus; 0.9<em>n</em>/324 for reaching the goal after <em>n</em> actions, and 0 on every
+      other transition, including dying in the lava.</dd>
+    <dt>Discount</dt>
+    <dd>&gamma; = 0.99.</dd>
+    <dt>Episode end</dt>
+    <dd>The goal, the lava, or the 324-step limit.</dd>
+  </dl>
+</section>
+
+<section>
+  <h2>The two methods</h2>
+  <p>Both agents keep one table <em>Q</em>(<em>s</em>, <em>a</em>) and update it after every step.
+    They differ only in what they bootstrap from.</p>
+  <h3>Q-learning, off-policy</h3>
+  <p>The target uses the best value it believes the next state has,
+    <em>r</em> + &gamma; max<sub><em>a'</em></sub> <em>Q</em>(<em>s'</em>, <em>a'</em>), whatever the
+    agent actually goes on to do. It therefore evaluates the best continuation rather than its own
+    exploratory behaviour.</p>
+  <h3>SARSA, on-policy</h3>
+  <p>The target uses the action its &epsilon;-greedy policy actually sampled,
+    <em>r</em> + &gamma; <em>Q</em>(<em>s'</em>, <em>a'</em>). Near the lava that sampled action is
+    sometimes the step that kills the agent, so the risk of its own exploration is written into the
+    target.</p>
+  <h3>Shared settings</h3>
+  <p>Learning rate &alpha; = 0.3, discount &gamma; = 0.99, and &epsilon; starting at 1.0, multiplied
+    by 0.9 after each episode down to a floor of 0.05, which it reaches after about 29 episodes.
+    Every Q-value starts at 0.5, which is optimistic for a task whose best return is about 0.96.</p>
+  <p>The reward used for learning is not the reward we report. During training we subtract 1.0 when
+    an episode ends in lava and add potential-based shaping, &minus;0.01 times the Manhattan distance
+    to the goal. Evaluation always uses the environment's own reward, so the numbers below are
+    comparable to any other work on this environment.</p>
+  <h3>Baselines</h3>
+  <p>A random agent shows what the task gives away for free. BFS searches the known transition model
+    for the shortest path, and value iteration solves the same model for a discounted-return policy.
+    The two planners are references rather than competitors: they are handed the model that the
+    learners have to discover.</p>
+</section>
+
+<section>
+  <h2>Watching it learn</h2>
+  <p>The same seed on layout 2, recorded while training. Early on the agent walks into the lava
+    almost at once; by episode 100 it takes the opening directly. The caption inside each clip shows
+    the episode number, the current &epsilon;, and how the episode ended.</p>
+  <div class="tabs" data-group="learn">
+    <button data-panel="10" class="active">Episodes 10&ndash;12</button>
+    <button data-panel="50">Episodes 50&ndash;52</button>
+    <button data-panel="100">Episodes 100&ndash;102</button>
+  </div>
+  <div class="pair" data-panel-group="learn" data-panel="10">
+    <figure>
+      <video src="videos/mainexperiment_training/L2_main_qlearning_training_seed0_budget1000_train_ep10_to12.mp4"
+             controls loop muted playsinline preload="metadata"></video>
+      <figcaption>Q-learning, &epsilon; still near 0.39. Mostly random walking, and the lava ends
+        episodes quickly.</figcaption>
+    </figure>
+    <figure>
+      <video src="videos/mainexperiment_training/L2_main_sarsa_training_seed0_budget1000_train_ep10_to12.mp4"
+             controls loop muted playsinline preload="metadata"></video>
+      <figcaption>SARSA at the same point in training.</figcaption>
+    </figure>
+  </div>
+  <div class="pair" data-panel-group="learn" data-panel="50" hidden>
+    <figure>
+      <video src="videos/mainexperiment_training/L2_main_qlearning_training_seed0_budget1000_train_ep50_to52.mp4"
+             controls loop muted playsinline preload="metadata"></video>
+      <figcaption>Q-learning. &epsilon; has reached its 0.05 floor and a route is forming, but
+        detours remain.</figcaption>
+    </figure>
+    <figure>
+      <video src="videos/mainexperiment_training/L2_main_sarsa_training_seed0_budget1000_train_ep50_to52.mp4"
+             controls loop muted playsinline preload="metadata"></video>
+      <figcaption>SARSA, around the episode where its moving average crosses the threshold.</figcaption>
+    </figure>
+  </div>
+  <div class="pair" data-panel-group="learn" data-panel="100" hidden>
+    <figure>
+      <video src="videos/mainexperiment_training/L2_main_qlearning_training_seed0_budget1000_train_ep100_to102.mp4"
+             controls loop muted playsinline preload="metadata"></video>
+      <figcaption>Q-learning. The route is essentially settled; the remaining wobble is the 5%
+        exploration that never switches off.</figcaption>
+    </figure>
+    <figure>
+      <video src="videos/mainexperiment_training/L2_main_sarsa_training_seed0_budget1000_train_ep100_to102.mp4"
+             controls loop muted playsinline preload="metadata"></video>
+      <figcaption>SARSA, also settled.</figcaption>
+    </figure>
+  </div>
+</section>
+
+<section>
+  <h2>Final policies</h2>
+  <p>Each policy acting greedily after its 1,000 training episodes. On every layout both methods take
+    the shortest safe route, so the two clips in each pair are the same length.</p>
+  <div class="tabs" data-group="final">
+    <button data-panel="0" class="active">Layout 0</button>
+    <button data-panel="1">Layout 1</button>
+    <button data-panel="2">Layout 2</button>
+    <button data-panel="3">Layout 3</button>
+    <button data-panel="4">Layout 4</button>
+  </div>
+  <div class="pair" data-panel-group="final" data-panel="0">
+    <figure>
+      <video src="videos/mainexperiment_aftertraining/L0_main_qlearning_greedy_seed0_budget1000_greedy_episodes1.mp4"
+             controls loop muted playsinline preload="metadata"></video>
+      <figcaption>Q-learning, 14 steps.</figcaption>
+    </figure>
+    <figure>
+      <video src="videos/mainexperiment_aftertraining/L0_main_sarsa_greedy_seed0_budget1000_greedy_episodes1.mp4"
+             controls loop muted playsinline preload="metadata"></video>
+      <figcaption>SARSA, 14 steps.</figcaption>
+    </figure>
+  </div>
+  <div class="pair" data-panel-group="final" data-panel="1" hidden>
+    <figure>
+      <video src="videos/mainexperiment_aftertraining/L1_main_qlearning_greedy_seed0_budget1000_greedy_episodes1.mp4"
+             controls loop muted playsinline preload="metadata"></video>
+      <figcaption>Q-learning, 13 steps.</figcaption>
+    </figure>
+    <figure>
+      <video src="videos/mainexperiment_aftertraining/L1_main_sarsa_greedy_seed0_budget1000_greedy_episodes1.mp4"
+             controls loop muted playsinline preload="metadata"></video>
+      <figcaption>SARSA, 13 steps.</figcaption>
+    </figure>
+  </div>
+  <div class="pair" data-panel-group="final" data-panel="2" hidden>
+    <figure>
+      <video src="videos/mainexperiment_aftertraining/L2_main_qlearning_greedy_seed0_budget1000_greedy_episodes1.mp4"
+             controls loop muted playsinline preload="metadata"></video>
+      <figcaption>Q-learning, 14 steps.</figcaption>
+    </figure>
+    <figure>
+      <video src="videos/mainexperiment_aftertraining/L2_main_sarsa_greedy_seed0_budget1000_greedy_episodes1.mp4"
+             controls loop muted playsinline preload="metadata"></video>
+      <figcaption>SARSA, 14 steps.</figcaption>
+    </figure>
+  </div>
+  <div class="pair" data-panel-group="final" data-panel="3" hidden>
+    <figure>
+      <video src="videos/mainexperiment_aftertraining/L3_main_qlearning_greedy_seed0_budget1000_greedy_episodes1.mp4"
+             controls loop muted playsinline preload="metadata"></video>
+      <figcaption>Q-learning, 15 steps. This layout has the longest shortest path.</figcaption>
+    </figure>
+    <figure>
+      <video src="videos/mainexperiment_aftertraining/L3_main_sarsa_greedy_seed0_budget1000_greedy_episodes1.mp4"
+             controls loop muted playsinline preload="metadata"></video>
+      <figcaption>SARSA, 15 steps.</figcaption>
+    </figure>
+  </div>
+  <div class="pair" data-panel-group="final" data-panel="4" hidden>
+    <figure>
+      <video src="videos/mainexperiment_aftertraining/L4_main_qlearning_greedy_seed0_budget1000_greedy_episodes1.mp4"
+             controls loop muted playsinline preload="metadata"></video>
+      <figcaption>Q-learning, 13 steps.</figcaption>
+    </figure>
+    <figure>
+      <video src="videos/mainexperiment_aftertraining/L4_main_sarsa_greedy_seed0_budget1000_greedy_episodes1.mp4"
+             controls loop muted playsinline preload="metadata"></video>
+      <figcaption>SARSA, 13 steps.</figcaption>
+    </figure>
+  </div>
+</section>
+
+<section>
+  <h2>Without learning</h2>
+  <p>For comparison, the same three actions chosen uniformly at random. Across 25 runs the random
+    agent reached the goal in 2.1% of episodes and ended 96.6% of them in the lava.</p>
+  <figure>
+    <video src="videos/randomagent_failure/L2_main_random_greedy_seed0_no_training_greedy_episodes3.mp4"
+           controls loop muted playsinline preload="metadata"></video>
+    <figcaption>Three random episodes on layout 2. The lava is close enough to the start that a random
+      walk usually ends there within a few steps.</figcaption>
+  </figure>
+</section>
+
+<section>
+  <h2>Results</h2>
+  <p>Mean &plusmn; standard deviation over 25 run-level summaries for the learners and the random
+    agent, and over the five layouts for the planners. Each policy was evaluated for 100 greedy
+    episodes.</p>
+  <table>
+    <thead>
+      <tr>
+        <th>Method</th>
+        <th class="num">Avg. return</th>
+        <th class="num">Success</th>
+        <th class="num">Avg. steps</th>
+        <th class="num">Episodes to converge</th>
+        <th class="num">Lava while training</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td>Random agent</td>
+        <td class="num">0.0138 &plusmn; 0.0124</td>
+        <td class="num">2.1%</td>
+        <td class="num">63.2 &plusmn; 35.1</td>
+        <td class="num">&mdash;</td>
+        <td class="num">&mdash;</td>
+      </tr>
+      <tr>
+        <td>BFS</td>
+        <td class="num">0.9617 &plusmn; 0.0023</td>
+        <td class="num">100%</td>
+        <td class="num">13.8 &plusmn; 0.8</td>
+        <td class="num">&mdash;</td>
+        <td class="num">&mdash;</td>
+      </tr>
+      <tr>
+        <td>Value iteration</td>
+        <td class="num">0.9617 &plusmn; 0.0023</td>
+        <td class="num">100%</td>
+        <td class="num">13.8 &plusmn; 0.8</td>
+        <td class="num">&mdash;</td>
+        <td class="num">&mdash;</td>
+      </tr>
+      <tr class="highlight">
+        <td>Q-learning</td>
+        <td class="num">0.9617 &plusmn; 0.0021</td>
+        <td class="num">100%</td>
+        <td class="num">13.8 &plusmn; 0.8</td>
+        <td class="num">128.2 &plusmn; 39.5</td>
+        <td class="num">2.32%</td>
+      </tr>
+      <tr class="highlight">
+        <td>SARSA</td>
+        <td class="num">0.9617 &plusmn; 0.0021</td>
+        <td class="num">100%</td>
+        <td class="num">13.8 &plusmn; 0.8</td>
+        <td class="num">124.6 &plusmn; 38.3</td>
+        <td class="num">1.78%</td>
+      </tr>
+    </tbody>
+  </table>
+  <p class="note">Within a single layout the standard deviation across the five agent seeds is
+    exactly zero: every run ends at the same optimal policy. The spread shown above comes from the
+    layouts having different shortest paths, 13 to 15 steps, not from run-to-run variation.</p>
+  <p>The learning curves are 100-episode moving averages of the training return, averaged over the
+    five agent seeds, with the band showing &plusmn;1 standard deviation.</p>
+  <div class="tabs" data-group="curves">
+    <button data-panel="0" class="active">Layout 0</button>
+    <button data-panel="1">Layout 1</button>
+    <button data-panel="2">Layout 2</button>
+    <button data-panel="3">Layout 3</button>
+    <button data-panel="4">Layout 4</button>
+  </div>
+  <figure data-panel-group="curves" data-panel="0">
+    <img src="figures/main_fixed_curves_layout0.png" alt="Learning curves on layout 0">
+  </figure>
+  <figure data-panel-group="curves" data-panel="1" hidden>
+    <img src="figures/main_fixed_curves_layout1.png" alt="Learning curves on layout 1">
+  </figure>
+  <figure data-panel-group="curves" data-panel="2" hidden>
+    <img src="figures/main_fixed_curves_layout2.png" alt="Learning curves on layout 2">
+  </figure>
+  <figure data-panel-group="curves" data-panel="3" hidden>
+    <img src="figures/main_fixed_curves_layout3.png" alt="Learning curves on layout 3">
+  </figure>
+  <figure data-panel-group="curves" data-panel="4" hidden>
+    <img src="figures/main_fixed_curves_layout4.png" alt="Learning curves on layout 4">
+  </figure>
+  <p>Neither method is consistently ahead across the five layouts, and the 3.6-episode gap in mean
+    convergence is small next to standard deviations of 38 and 39 episodes. What does hold up is the
+    direction: SARSA ends fewer training episodes in the lava, which is what its on-policy target
+    predicts.</p>
+</section>
+
+<section>
+  <h2>Design choices</h2>
+  <p>Eight experiments, each changing one factor and leaving everything else at its default, with the
+    same five layouts, five seeds and 1,000-episode budget. Success is pooled over 25 runs per
+    method and setting.</p>
+  <table>
+    <thead>
+      <tr>
+        <th>Factor</th>
+        <th>Default</th>
+        <th>Changed to</th>
+        <th>Effect on Q-learning / SARSA</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td>State representation</td>
+        <td>(<em>x</em>, <em>y</em>, dir)</td>
+        <td>four egocentric cells</td>
+        <td>Success falls to 80% / 84%, only 23 of 25 runs converge, and convergence slows to
+          248 / 172 episodes. Local views alias different positions that need different actions.</td>
+      </tr>
+      <tr>
+        <td>Action set</td>
+        <td>3 actions</td>
+        <td>all 7 MiniGrid actions</td>
+        <td>Success falls to 96% / 88%. Four actions do nothing here, so a random exploratory move
+          is useful one time in seven instead of one in three.</td>
+      </tr>
+      <tr>
+        <td>Learning rate &alpha;</td>
+        <td>0.3</td>
+        <td>0.05</td>
+        <td>Still 100% for both, convergence slows to 149 / 144 episodes.</td>
+      </tr>
+      <tr>
+        <td></td>
+        <td></td>
+        <td>1.0</td>
+        <td>Success collapses to 88% / 16%, and only 9 of 25 SARSA runs converge. Each update
+          overwrites the old estimate, which is worst for SARSA because its target carries the
+          sampled exploratory action.</td>
+      </tr>
+      <tr>
+        <td>Exploration decay</td>
+        <td>0.9</td>
+        <td>0.8</td>
+        <td>100% / 96%, convergence 120 / 114 episodes.</td>
+      </tr>
+      <tr>
+        <td></td>
+        <td></td>
+        <td>0.99</td>
+        <td>100% / 96%, but convergence slows to 229 / 207 episodes. &epsilon; stays above its floor
+          for roughly 299 episodes instead of 29.</td>
+      </tr>
+      <tr>
+        <td>Discount &gamma;</td>
+        <td>0.99</td>
+        <td>0.9</td>
+        <td>Still 100% for both, convergence slows to 156 / 157 episodes, because a reward
+          <em>k</em> steps away is worth &gamma;<sup><em>k</em></sup> less.</td>
+      </tr>
+      <tr>
+        <td>Shaping &lambda;</td>
+        <td>0.01</td>
+        <td>0 (no shaping)</td>
+        <td>Still 100% for both, convergence slows to 199 / 180 episodes. The distance signal is what
+          the agent has before it first reaches the goal.</td>
+      </tr>
+      <tr>
+        <td>Lava penalty &eta;</td>
+        <td>1.0</td>
+        <td>0 / 2.0</td>
+        <td>Removing it drops SARSA to 92% and leaves Q-learning at 100%; doubling it changes
+          nothing. Only SARSA needs the terminal target to be negative.</td>
+      </tr>
+      <tr>
+        <td>Initial Q-value</td>
+        <td>0.5</td>
+        <td>0</td>
+        <td>Success falls to 60% / 76%, with 15 and 19 of 25 runs converging. Without optimism, early
+          low estimates discourage actions before they are properly tried.</td>
+      </tr>
+      <tr>
+        <td></td>
+        <td></td>
+        <td>1.0</td>
+        <td>Back to 100% for both, but convergence slows to 617 / 509 episodes. Unvisited actions
+          stay tied at the top, so the agent has to try everything repeatedly.</td>
+      </tr>
+    </tbody>
+  </table>
+  <p>The curves below are layout 2 for each experiment, with the default drawn in black.</p>
+  <div class="tabs" data-group="ablation">
+    <button data-panel="state_repr" class="active">State</button>
+    <button data-panel="actions">Actions</button>
+    <button data-panel="alpha">&alpha;</button>
+    <button data-panel="eps_decay">&epsilon; decay</button>
+    <button data-panel="gamma">&gamma;</button>
+    <button data-panel="shaping">Shaping</button>
+    <button data-panel="lava_penalty">Lava penalty</button>
+    <button data-panel="optimistic_q">Initial Q</button>
+  </div>
+  <figure data-panel-group="ablation" data-panel="state_repr">
+    <img src="figures/design_state_repr_layout2.png" alt="State representation ablation on layout 2">
+  </figure>
+  <figure data-panel-group="ablation" data-panel="actions" hidden>
+    <img src="figures/design_actions_layout2.png" alt="Action count ablation on layout 2">
+  </figure>
+  <figure data-panel-group="ablation" data-panel="alpha" hidden>
+    <img src="figures/design_alpha_layout2.png" alt="Learning rate ablation on layout 2">
+  </figure>
+  <figure data-panel-group="ablation" data-panel="eps_decay" hidden>
+    <img src="figures/design_eps_decay_layout2.png" alt="Exploration decay ablation on layout 2">
+  </figure>
+  <figure data-panel-group="ablation" data-panel="gamma" hidden>
+    <img src="figures/design_gamma_layout2.png" alt="Discount factor ablation on layout 2">
+  </figure>
+  <figure data-panel-group="ablation" data-panel="shaping" hidden>
+    <img src="figures/design_shaping_layout2.png" alt="Potential shaping ablation on layout 2">
+  </figure>
+  <figure data-panel-group="ablation" data-panel="lava_penalty" hidden>
+    <img src="figures/design_lava_penalty_layout2.png" alt="Lava penalty ablation on layout 2">
+  </figure>
+  <figure data-panel-group="ablation" data-panel="optimistic_q" hidden>
+    <img src="figures/design_optimistic_q_layout2.png" alt="Initial Q-value ablation on layout 2">
+  </figure>
+</section>
+
+<section>
+  <h2>Where it fails</h2>
+  <p>Two design choices break the agents badly enough to watch. Both clips below are on layout 2 with
+    everything else left at its default.</p>
+  <div class="pair">
+    <figure>
+      <video src="videos/design_caused_failures/L2_alpha_1p0_qlearning_training_seed0_budget1000_train_ep500_to502.mp4"
+             controls loop muted playsinline preload="metadata"></video>
+      <figcaption>&alpha; = 1, Q-learning, episodes 500&ndash;502. Half the budget is gone and the
+        route is still unstable: with a learning rate of 1 every update throws away the old estimate
+        and copies a single sample.</figcaption>
+    </figure>
+    <figure>
+      <video src="videos/design_caused_failures/L2_alpha_1p0_sarsa_training_seed0_budget1000_train_ep500_to500.mp4"
+             controls loop muted playsinline preload="metadata"></video>
+      <figcaption>&alpha; = 1, SARSA, episode 500. Worse than Q-learning, because the target it
+        copies in full contains the exploratory action it happened to sample. Greedy success over 25
+        runs: 16%.</figcaption>
+    </figure>
+  </div>
+  <div class="pair">
+    <figure>
+      <video src="videos/design_caused_failures/L2_optimistic_q_0p0_qlearning_greedy_seed0_budget1000_greedy_episodes1.mp4"
+             controls loop muted playsinline preload="metadata"></video>
+      <figcaption>Q-values initialised at 0, Q-learning, acting greedily after the full 1,000
+        episodes. It never found the opening on this seed. 15 of 25 runs converged.</figcaption>
+    </figure>
+    <figure>
+      <video src="videos/design_caused_failures/L2_optimistic_q_0p0_sarsa_greedy_seed0_budget1000_greedy_episodes1.mp4"
+             controls loop muted playsinline preload="metadata"></video>
+      <figcaption>Q-values initialised at 0, SARSA, same conditions. 19 of 25 runs converged, and
+        greedy success was 76%.</figcaption>
+    </figure>
+  </div>
+</section>
+
+<section>
+  <h2>Reproducing this</h2>
+  <p>Every number and figure on this page comes from the scripts in the repository, and everything is
+    seeded: layout seeds 0 to 4 fix the maps, agent seeds 0 to 4 fix exploration and tie-breaking.
+    The repository README lists the exact commands, in order, for the main experiment, the eight
+    ablations, the figures and these clips.</p>
+  <p><a href="https://github.com/hursitmelek/minigrid-lavacrossing-rl">Code and instructions on GitHub</a> &middot;
+    <a href="report.pdf">Full report (PDF)</a></p>
+</section>
+
+</main>
+
+<footer>
+  <p>CMP4501 Introduction to Artificial Intelligence and Expert Systems, Fall 2026.
+    Group 6: Ada Ela Do&#287;rus&ouml;z, Yaz &Ccedil;ak&#305;r, Hur&#351;it Melek.
+    Built on <a href="https://minigrid.farama.org/">MiniGrid</a> and
+    <a href="https://gymnasium.farama.org/">Gymnasium</a>.</p>
+</footer>
+
+<script>
+// Tab groups: each row of buttons reveals the matching panel and hides the rest.
+document.querySelectorAll(".tabs").forEach(function (tabs) {
+  var panels = document.querySelectorAll(
+    '[data-panel-group="' + tabs.dataset.group + '"]');
+
+  tabs.addEventListener("click", function (event) {
+    var button = event.target.closest("button");
+    if (!button) {
+      return;
+    }
+    tabs.querySelectorAll("button").forEach(function (other) {
+      other.classList.remove("active");
+    });
+    button.classList.add("active");
+    panels.forEach(function (panel) {
+      panel.hidden = panel.dataset.panel !== button.dataset.panel;
+    });
+  });
+});
+</script>
+
+</body>
+</html>

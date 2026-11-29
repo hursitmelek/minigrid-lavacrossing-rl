@@ -1,0 +1,5 @@
+# Keep text files consistent across Windows and macOS checkouts.
+* text=auto
+*.png binary
+*.mp4 binary
+*.pdf binary

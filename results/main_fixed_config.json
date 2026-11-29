@@ -1,0 +1,22 @@
+{
+  "episodes": 1000,
+  "layouts": [
+    0,
+    1,
+    2,
+    3,
+    4
+  ],
+  "seeds": 5,
+  "eval_episodes": 100,
+  "out": "results/main_fixed",
+  "overwrite": false,
+  "alpha": 0.3,
+  "gamma": 0.99,
+  "eps0": 1.0,
+  "eps_min": 0.05,
+  "decay": 0.9,
+  "lava_penalty": 1.0,
+  "shaping": 0.01,
+  "q_init": 0.5
+}

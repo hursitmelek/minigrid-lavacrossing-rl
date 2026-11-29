@@ -1,0 +1,23 @@
+,,,avg_return,avg_return,success_rate,success_rate,lava_rate,lava_rate,avg_steps,avg_steps
+,,,mean,std,mean,std,mean,std,mean,std
+layout,method,value,,,,,,,,
+0,qlearning,xy_dir (default),0.961,0.0,100.0,0.0,0.0,0.0,14.0,0.0
+0,qlearning,egocentric,0.961,0.0,100.0,0.0,0.0,0.0,14.0,0.0
+0,sarsa,xy_dir (default),0.961,0.0,100.0,0.0,0.0,0.0,14.0,0.0
+0,sarsa,egocentric,0.769,0.43,80.0,44.721,0.0,0.0,76.0,138.636
+1,qlearning,xy_dir (default),0.964,0.0,100.0,0.0,0.0,0.0,13.0,0.0
+1,qlearning,egocentric,0.964,0.0,100.0,0.0,0.0,0.0,13.0,0.0
+1,sarsa,xy_dir (default),0.964,0.0,100.0,0.0,0.0,0.0,13.0,0.0
+1,sarsa,egocentric,0.964,0.0,100.0,0.0,0.0,0.0,13.0,0.0
+2,qlearning,xy_dir (default),0.961,0.0,100.0,0.0,0.0,0.0,14.0,0.0
+2,qlearning,egocentric,0.384,0.526,40.0,54.772,0.0,0.0,200.0,169.794
+2,sarsa,xy_dir (default),0.961,0.0,100.0,0.0,0.0,0.0,14.0,0.0
+2,sarsa,egocentric,0.372,0.509,40.0,54.772,0.0,0.0,204.6,163.697
+3,qlearning,xy_dir (default),0.958,0.0,100.0,0.0,0.0,0.0,15.0,0.0
+3,qlearning,egocentric,0.574,0.524,60.0,54.772,0.0,0.0,139.0,168.883
+3,sarsa,xy_dir (default),0.958,0.0,100.0,0.0,0.0,0.0,15.0,0.0
+3,sarsa,egocentric,0.948,0.022,100.0,0.0,0.0,0.0,18.6,8.05
+4,qlearning,xy_dir (default),0.964,0.0,100.0,0.0,0.0,0.0,13.0,0.0
+4,qlearning,egocentric,0.964,0.0,100.0,0.0,0.0,0.0,13.0,0.0
+4,sarsa,xy_dir (default),0.964,0.0,100.0,0.0,0.0,0.0,13.0,0.0
+4,sarsa,egocentric,0.964,0.0,100.0,0.0,0.0,0.0,13.0,0.0

@@ -1,0 +1,725 @@
+%% =====================================================================
+%% CMP4501 Introduction to Artificial Intelligence and Expert Systems
+%% Fall 2026 -- Course Project Report
+%%
+%% Reinforcement Learning for MiniGrid LavaCrossing -- Group 6
+%% Compile with: latexmk -pdf main.tex   (or pdflatex + bibtex + pdflatex x2)
+%% =====================================================================
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[margin=2.5cm]{geometry}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}   % needed for the Turkish characters in the author names
+\usepackage{lmodern}      % T1 fonts with proper glyph coverage
+\usepackage{cmap}         % makes the compiled PDF searchable and copy-pasteable
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{xcolor}
+\usepackage[most]{tcolorbox}
+\usepackage{algorithm}
+\usepackage{algpseudocode}
+\usepackage{caption}
+\usepackage{subcaption}
+\usepackage[colorlinks=true,linkcolor=blue!60!black,citecolor=blue!60!black,urlcolor=blue!60!black]{hyperref}
+
+%% ---------------------------------------------------------------------
+%% Guide boxes from the template: hidden for submission
+%% ---------------------------------------------------------------------
+\newif\ifshowguide
+\showguidefalse
+\newcommand{\guide}[1]{%
+  \ifshowguide
+  \begin{tcolorbox}[colback=blue!4,colframe=blue!45!black,
+    title={Guide -- hide before submission},fonttitle=\bfseries\small,
+    fontupper=\small,breakable]
+  #1
+  \end{tcolorbox}
+  \fi}
+
+%% ---------------------------------------------------------------------
+%% Project information
+%% ---------------------------------------------------------------------
+\newcommand{\projecttitle}{Reinforcement Learning for MiniGrid LavaCrossing}
+\newcommand{\groupno}{6}
+\newcommand{\environment}{\texttt{MiniGrid-LavaCrossingS9N1-v0}}
+\newcommand{\ghuser}{hursitmelek}
+\newcommand{\reponame}{minigrid-lavacrossing-rl}
+\newcommand{\repourl}{https://github.com/\ghuser/\reponame}
+\newcommand{\websiteurl}{https://\ghuser.github.io/\reponame/}
+
+\begin{document}
+
+%% ---------------------------------------------------------------------
+%% Title block
+%% ---------------------------------------------------------------------
+\begin{center}
+  {\small CMP4501 Introduction to Artificial Intelligence and Expert Systems \textbullet{} Fall 2026}\\[1.2em]
+  {\LARGE\bfseries \projecttitle}\\[1.2em]
+  \begin{tabular}{ll}
+    \textbf{Group} & \groupno \\
+    \textbf{Environment} & \environment \\
+  \end{tabular}\\[0.8em]
+  \begin{tabular}{lc}
+    \toprule
+    \textbf{Name Surname} & \textbf{Student No} \\
+    \midrule
+    Ada Ela Doğrusöz & 2365309 \\
+    Yaz Çakır & 2201658 \\
+    Hurşit Melek & 2364503 \\
+    \bottomrule
+  \end{tabular}\\[0.8em]
+  \textbf{Code:} \url{\repourl}\\
+  \textbf{Project website:} \url{\websiteurl}
+\end{center}
+
+%% ---------------------------------------------------------------------
+\begin{abstract}
+We compare tabular Q-learning and SARSA on \environment, where an agent must cross a
+single lethal lava barrier through one narrow opening using only turns and forward moves.
+Sparse terminal rewards, the fact that an exploratory step into lava ends the episode at
+once, and the need to approach the opening with the correct orientation make credit
+assignment non-trivial even though each fixed layout is deterministic. Across five
+layouts, five agent seeds per layout, 1{,}000 training episodes and 100 greedy evaluation
+episodes per run, both methods reached 100\% success, a mean return of
+$0.9617 \pm 0.0021$ and $13.8 \pm 0.8$ steps, matching BFS and value iteration exactly.
+The methods are therefore indistinguishable in their final policy, and separating them
+requires looking at the learning phase and comparing the two runs that share a layout and
+a seed. Paired that way, SARSA converged earlier in 18 of 25 runs (two-sided sign test
+$p = 0.023$, median advantage 4 episodes) and ended fewer training episodes in lava in 20
+of 25 runs ($p = 0.0015$, $1.78\%$ against $2.32\%$). Restricting the budget to the first
+100 episodes, SARSA's mean training return was higher in 19 of 25 runs ($p = 0.015$); by
+1{,}000 episodes the advantage disappears. This is what SARSA's on-policy target predicts:
+it evaluates the action its exploratory policy actually samples, so the risk of stepping
+into lava enters the update. Eight one-factor experiments identify which design choices the
+result depends on, with the state representation and the initial $Q$-value mattering most.
+\end{abstract}
+
+%% ---------------------------------------------------------------------
+\section{Introduction}
+LavaCrossing asks the agent to reach a goal beyond a lava barrier by finding its safe
+opening and approaching it with the correct orientation. The agent can turn left, turn
+right, or move forward. Learning is difficult for three reasons. Most transitions give zero
+reward, so the single positive terminal reward has to be credited back to the actions that
+earned it. An exploratory forward move next to the barrier can end the episode immediately,
+which makes exploration genuinely costly rather than merely slow. And longer successful
+routes are worth less, because the reward decays with the number of steps taken. Even with
+deterministic transitions on a fixed map, $\varepsilon$-greedy exploration and random
+tie-breaking leave the learning process variable from run to run.
+
+We compare Q-learning~\cite{watkins1992qlearning}, whose off-policy target uses
+$\max_{a'} Q(s',a')$, with SARSA~\cite{rummery1994sarsa}, whose on-policy target uses the
+next action actually selected by the behaviour policy. A random agent, breadth-first search
+and value iteration provide no-learning, shortest-path and discounted-return references
+respectively. We also test eight design choices one factor at a time.
+
+Our main findings are these. After 1{,}000 episodes both learners reach the optimal policy
+on all five layouts and all five seeds, so the usual end-of-training comparison cannot
+separate them: within a layout the standard deviation across seeds is exactly zero.
+Comparing the methods run by run on the same layout and seed does separate them, in SARSA's
+favour, in both convergence speed and how often they die while training, and that advantage
+belongs to the early learning phase rather than to the final policy. Of the eight design
+choices we varied, the state representation and the initial $Q$-value dominate, each costing
+20--40 percentage points of success.
+
+%% ---------------------------------------------------------------------
+\section{Environment and Problem Formulation}
+
+\subsection{Environment Description}
+We use \environment{} from the MiniGrid suite~\cite{chevalierboisvert2023minigrid}, which
+follows the Gymnasium API~\cite{towers2024gymnasium}, wrapped by the project's
+\texttt{LavaEnv} class. The $9 \times 9$ grid places the start and the goal on opposite sides
+of a single lava barrier whose only safe crossing is a narrow opening, and the position and
+orientation of the barrier and its opening change with the layout seed; we use seeds $0$--$4$
+(Figure~\ref{fig:env}). Our wrapper gives the learner the agent's symbolic position and
+direction rather than the default $7 \times 7 \times 3$ image, and exposes only the three
+navigation actions. Walls block forward movement, and stepping into lava or onto the goal
+ends the episode. MiniGrid truncates an episode after
+$4 \cdot \mathrm{size}^2 = 4 \cdot 9^2 = 324$ steps. We ran Python 3.9.13 with Gymnasium
+1.1.1, MiniGrid 3.0.0, NumPy 2.0.2 and pandas 2.3.3.
+
+\begin{figure}[tb]
+  \centering
+  \includegraphics[width=\linewidth]{figures/env_S9N1_layouts.png}
+  \caption{The five fixed LavaCrossing layouts used in every experiment. The red triangle
+  is the agent at its starting position and orientation, the green cell is the goal, and the
+  orange cells form the lava barrier. Layout seeds $0$--$4$ change the position or
+  orientation of the barrier and of its single safe opening. Each policy is trained and
+  evaluated on one layout.}
+  \label{fig:env}
+\end{figure}
+
+\subsection{MDP Formulation}
+For each fixed map we use the MDP $(\mathcal{S}, \mathcal{A}, P, R, \gamma)$
+formulation~\cite{russell2021aima} of Table~\ref{tab:mdp}. Transitions are deterministic: a turn changes the direction, a forward
+move advances one cell unless a wall blocks it, and lava or the goal terminates the episode.
+Ordinary moves and lava endings give zero environment reward; reaching the goal after $n$
+actions gives
+\begin{equation}
+  R_{t+1} =
+  \begin{cases}
+    1 - 0.9\,n/324, & \text{goal reached},\\
+    0,              & \text{lava or truncation}.
+  \end{cases}
+  \label{eq:reward}
+\end{equation}
+Both learners use $\gamma = 0.99$ and maximise the expected discounted return
+\begin{equation}
+  G_t = \sum_{k=0}^{\infty} \gamma^{k} r_{t+k+1}, \qquad 0 \le \gamma < 1 .
+  \label{eq:return}
+\end{equation}
+Randomness comes from exploration and tie-breaking, not from the map. One simplification is
+worth stating here: because the goal reward depends on the step count, the process is not
+strictly Markov in $(x,y,\mathrm{dir})$ alone. We return to this in
+Section~\ref{sec:discussion}.
+
+\begin{table}[tb]
+  \centering
+  \caption{MDP components for LavaCrossing, per layout.}
+  \label{tab:mdp}
+  \begin{tabular}{ll}
+    \toprule
+    \textbf{Component} & \textbf{Description} \\
+    \midrule
+    States $\mathcal{S}$     & $9 \times 9 \times 4 = 324$ position--direction indices \\
+    Actions $\mathcal{A}$    & turn left, turn right, move forward \\
+    Transitions $P$          & deterministic per layout; walls block; lava and goal terminate \\
+    Reward $R$               & $0$ on ordinary and lava transitions; $1 - 0.9n/324$ at the goal \\
+    Discount $\gamma$        & $0.99$ \\
+    Episode end              & goal or lava termination, or truncation after 324 steps \\
+    Observability            & fully observed position and orientation; no opponent \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\subsection{State Representation}
+The main state is the agent's exact position and orientation,
+\begin{equation}
+  s_t = (x_t, y_t, d_t), \qquad x_t, y_t \in \{0,\dots,8\}, \quad d_t \in \{0,1,2,3\},
+  \label{eq:state}
+\end{equation}
+where $d$ denotes east, south, west or north, giving a $Q$-table of shape
+$9 \times 9 \times 4 \times 3$, that is 972 allocated state--action values; unreachable wall,
+lava and goal indices stay allocated so the table can be indexed directly. Because each
+policy is trained on one fixed map, this tuple suffices for navigation without any image
+processing.
+
+The state ablation in Section~\ref{sec:design} replaces Eq.~\eqref{eq:state} with four
+egocentric object codes from the agent's own view,
+\begin{equation}
+  o_t = (I_{3,5},\, I_{3,4},\, I_{2,6},\, I_{4,6}), \qquad I_{i,j} \in \{0,\dots,10\},
+  \label{eq:ego}
+\end{equation}
+namely the cell ahead, the cell two ahead and the cells left and right, allowing up to
+$11^4 = 14{,}641$ distinct observations. Because the view omits absolute position and
+direction, different locations can share a code while requiring different actions, which is
+perceptual aliasing. It is used only in the ablation.
+
+%% ---------------------------------------------------------------------
+\section{Methodology}
+Both methods are tabular temporal-difference control
+methods~\cite{sutton2018reinforcement} and share the state of Eq.~\eqref{eq:state}, the
+three actions, the training reward $\tilde{r}$ of Eq.~\eqref{eq:shaped}, the exploration
+schedule of Eq.~\eqref{eq:epsilon} and $\alpha = 0.3$. They differ in one place only: what
+the target bootstraps from. Below, \emph{terminal} means termination at the goal or in the
+lava; a time-limit truncation is not terminal and still bootstraps, because the episode was
+cut short rather than finished.
+
+\subsection{Method A -- Q-learning}
+Q-learning is off-policy: it bootstraps from the maximum value of the next state,
+independently of the action the behaviour policy goes on to take. Its target and update are
+\begin{align}
+  y^{Q}_t &=
+  \begin{cases}
+    \tilde{r}_{t+1}, & \text{terminal},\\
+    \tilde{r}_{t+1} + \gamma \max_{a'} Q(s_{t+1}, a'), & \text{otherwise},
+  \end{cases}
+  \label{eq:qtarget}\\
+  Q(s_t,a_t) &\leftarrow Q(s_t,a_t) + \alpha \big[ y^{Q}_t - Q(s_t,a_t) \big],
+  \qquad \alpha = 0.3 .
+  \label{eq:qupdate}
+\end{align}
+The maximum propagates the value of the best estimated continuation back through the grid,
+which is why Q-learning reaches the shortest route even while its behaviour policy keeps
+exploring.
+
+\subsection{Method B -- SARSA}
+SARSA is on-policy: its target uses the action $a_{t+1}$ actually sampled from the current
+$\varepsilon$-greedy policy, and that same action is then executed at the next step:
+\begin{align}
+  y^{S}_t &=
+  \begin{cases}
+    \tilde{r}_{t+1}, & \text{terminal},\\
+    \tilde{r}_{t+1} + \gamma\, Q(s_{t+1}, a_{t+1}), & \text{otherwise},
+  \end{cases}
+  \label{eq:starget}\\
+  Q(s_t,a_t) &\leftarrow Q(s_t,a_t) + \alpha \big[ y^{S}_t - Q(s_t,a_t) \big].
+  \label{eq:supdate}
+\end{align}
+The difference matters next to the lava: where Q-learning assumes the best continuation
+will be taken, SARSA's target carries whatever its exploratory policy sampled, including the
+occasional forward step into the barrier. Its values therefore reflect the cost of its own
+exploration rather than that of an idealised greedy policy. This is the mechanism we test in
+Section~\ref{sec:paired}.
+
+\begin{algorithm}[tb]
+  \caption{Tabular control with $\varepsilon$-greedy behaviour. Line~\ref{line:target} is
+  the only difference between the two methods.}
+  \label{alg:control}
+  \begin{algorithmic}[1]
+    \State Initialise $Q(s,a) \gets Q_0 = 0.5$ for all $s, a$; set $\varepsilon \gets \varepsilon_0 = 1$
+    \For{episode $k = 1, \dots, 1000$}
+      \State Reset the layout; observe $s$; choose $a$ from $s$ $\varepsilon$-greedily
+      \While{not terminated and not truncated}
+        \State Execute $a$; observe $s'$, $r$ and the end flags; form $\tilde{r}$ by Eq.~\eqref{eq:shaped}
+        \State Choose $a'$ from $s'$ $\varepsilon$-greedily
+        \State \label{line:target} $y \gets \tilde{r}$ if terminal, else
+               $\tilde{r} + \gamma \max_b Q(s',b)$ \textbf{(Q-learning)} or
+               $\tilde{r} + \gamma Q(s',a')$ \textbf{(SARSA)}
+        \State $Q(s,a) \gets Q(s,a) + \alpha\,[\,y - Q(s,a)\,]$
+        \State $(s,a) \gets (s',a')$
+      \EndWhile
+      \State $\varepsilon \gets \max(\varepsilon_{\min},\, d\,\varepsilon)$ \Comment{Eq.~\eqref{eq:epsilon}}
+    \EndFor
+  \end{algorithmic}
+\end{algorithm}
+
+\subsection{Reward Design}
+\label{sec:reward}
+Evaluation always uses the original environment reward of Eq.~\eqref{eq:reward}, so our
+reported numbers are comparable with any other work on this environment. Training uses a
+modified reward that adds a lava penalty and potential-based
+shaping~\cite{ng1999policy}:
+\begin{align}
+  \tilde{r}_{t+1} &= r_{t+1} - \eta\,\mathbb{I}_{\text{lava}} + F_t, \qquad \eta = 1.0,
+  \label{eq:shaped}\\
+  \Phi(x,y) &= -\lambda\big(|x - x_g| + |y - y_g|\big), \qquad \lambda = 0.01,
+  \label{eq:potential}
+\end{align}
+where $\mathbb{I}_{\text{lava}}$ is one when the episode ends in lava and zero otherwise,
+$(x_g, y_g)$ is the goal cell, and $F_t = \gamma\Phi(s_{t+1}) - \Phi(s_t)$ on non-terminal
+steps with $F_t = -\Phi(s_t)$ at termination, that is with the terminal potential set to
+zero. The Manhattan-distance potential supplies a dense signal towards the goal before the
+sparse terminal reward has ever been observed, and the penalty makes a lava ending strictly
+worse than a timeout rather than equally worthless. Setting the terminal potential to zero
+is the condition under which potential-based shaping leaves the optimal policy
+unchanged~\cite{ng1999policy}, so neither term changes what the optimal policy is, only how
+quickly it is found.
+
+\subsection{Exploration Strategy}
+\label{sec:explore}
+Both methods select actions $\varepsilon$-greedily: a uniformly random action with
+probability $\varepsilon$, otherwise a maximiser of $Q(s,\cdot)$ with ties broken
+uniformly at random. After each episode,
+\begin{equation}
+  \varepsilon_k = \max\!\left(\varepsilon_{\min},\; \varepsilon_0\, d^{\,k}\right),
+  \qquad \varepsilon_0 = 1.0, \quad \varepsilon_{\min} = 0.05, \quad d = 0.9 .
+  \label{eq:epsilon}
+\end{equation}
+The floor is reached after $\lceil \ln(0.05)/\ln(0.9) \rceil = 29$ episodes, so most of the
+budget is spent at $\varepsilon = 0.05$. Both tables start at $Q_0 = 0.5$, which is
+optimistic for any untried pair relative to the best achievable return of about $0.96$ and
+therefore acts as a second, non-stochastic source of exploration;
+Section~\ref{sec:design} shows it is one of the two choices the result depends on most.
+
+\subsection{Baselines}
+The random agent samples uniformly from the three actions and measures what the task gives
+away without learning. Breadth-first search explores the known deterministic
+$(x,y,\mathrm{dir})$ graph, never expanding a lava state, and returns the shortest action
+sequence to the goal: 13--15 steps depending on the layout. Value iteration applies Bellman
+backups to the same model with $\gamma = 0.99$ and threshold $\theta = 10^{-10}$. Since the
+reward of Eq.~\eqref{eq:reward} depends on the step count and is not stationary in
+$(x,y,\mathrm{dir})$, value iteration uses the stationary surrogate $+1$ at the goal and
+$0$ otherwise, whose optimal policy under $\gamma < 1$ is the shortest path. Both planners
+are references, not competitors: they are handed the model the learners must discover.
+
+%% ---------------------------------------------------------------------
+\section{Experimental Setup}
+Each method was trained for 1{,}000 episodes on each layout seed $0$--$4$ with agent seeds
+$0$--$4$, giving 25 runs per method, and every learned policy was then evaluated greedily
+for 100 episodes on its training layout. The random agent used the same five seeds per
+layout; BFS and value iteration produce one deterministic policy per layout, also evaluated
+for 100 episodes. The ablations of Section~\ref{sec:design} use the same seeds, the same
+budget and the same evaluation protocol, changing one factor at a time.
+Table~\ref{tab:hyper} lists the hyperparameters, which are shared by both methods.
+
+\begin{table}[tb]
+  \centering
+  \caption{Hyperparameters. Both methods use identical settings; only the TD target differs.}
+  \label{tab:hyper}
+  \begin{tabular}{lcc}
+    \toprule
+    \textbf{Hyperparameter} & \textbf{Q-learning} & \textbf{SARSA} \\
+    \midrule
+    Learning rate $\alpha$                & 0.3 & 0.3 \\
+    Discount factor $\gamma$              & 0.99 & 0.99 \\
+    $\varepsilon_0$, $\varepsilon_{\min}$, decay $d$ & 1.0, 0.05, 0.9 & 1.0, 0.05, 0.9 \\
+    Initial $Q$-value $Q_0$               & 0.5 & 0.5 \\
+    Training-only lava penalty $\eta$     & 1.0 & 1.0 \\
+    Potential shaping coefficient $\lambda$ & 0.01 & 0.01 \\
+    Number of actions                     & 3 & 3 \\
+    Training episodes per run             & 1{,}000 & 1{,}000 \\
+    Layout seeds / agent seeds            & 0--4 / 0--4 & 0--4 / 0--4 \\
+    Evaluation episodes per run           & 100 & 100 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\paragraph{Metrics.}
+\emph{Average return} is the mean original environment reward over the evaluation episodes;
+\emph{success} and \emph{lava rate} are the percentages of those episodes reaching the goal
+or ending in lava; \emph{average steps} counts successful and unsuccessful episodes alike.
+\emph{Episodes to converge} is the first training episode at which the 100-episode moving
+average of the training return reaches 95\% of that layout's BFS return, with a run that
+never reaches it reported as non-converged. Two properties of this metric affect how its
+values must be read. The moving average needs a full window before it is defined, so the
+smallest value it can take is 99 and every convergence episode is measured against that
+floor. And where a group contains non-converged runs we average the per-layout means over
+the five layouts rather than pooling all converged runs, so each layout carries equal
+weight; where all 25 runs converged the two conventions coincide. \emph{Training lava rate}
+is the percentage of training episodes ending in lava, which measures the cost of the
+exploration itself rather than the quality of the final policy.
+
+\paragraph{Choice of hyperparameters and compute.}
+The values in Table~\ref{tab:hyper} were chosen by about six hours of manual search,
+comparing learning curves and evaluation outcomes while varying $\alpha$, $d$, $\lambda$,
+$\eta$ and $Q_0$; Section~\ref{sec:design} reports the one-factor experiments around the
+values we settled on. The main experiment is 50 training runs and took about ten minutes on
+a laptop with a 64-bit Windows install and an Intel Core i7 CPU. The eight ablations are
+600 further training runs. Everything is seeded: the layout seed fixes the map and the
+agent seed fixes exploration and tie-breaking, so every number in this report can be
+regenerated exactly by the commands listed in the repository README.
+
+%% ---------------------------------------------------------------------
+\section{Results}
+\label{sec:results}
+Table~\ref{tab:results} reports the main comparison. Both learners matched BFS and value
+iteration: every one of the 25 runs per method reached 100\% greedy success with a return
+of $0.9617 \pm 0.0021$ in $13.8 \pm 0.8$ steps. The random policy reached the goal in
+2.08\% of episodes, ended 96.6\% of them in lava, and averaged a return of 0.0138 over
+63.2 steps.
+
+\begin{table}[tb]
+  \centering
+  \caption{Main evaluation results, mean $\pm$ standard deviation across run-level
+  summaries. Learned methods and the random agent: $n = 25$ runs; planning baselines:
+  $n = 5$ layouts. Each policy was evaluated over 100 greedy episodes. The last column is
+  measured during training, not at evaluation, where both learners ended 0\% of episodes in
+  lava.}
+  \label{tab:results}
+  \small
+  \setlength{\tabcolsep}{4.5pt}
+  \begin{tabular}{lccccc}
+    \toprule
+    \textbf{Method} & \textbf{Avg.\ return} & \textbf{Success (\%)} &
+    \textbf{Avg.\ steps} & \textbf{Converged at} & \textbf{Train lava (\%)} \\
+    \midrule
+    Random agent    & $0.0138 \pm 0.0124$ & $2.1 \pm 1.8$ & $63.2 \pm 35.1$ & -- & -- \\
+    BFS             & $0.9617 \pm 0.0023$ & $100.0 \pm 0.0$ & $13.8 \pm 0.8$ & -- & -- \\
+    Value iteration & $0.9617 \pm 0.0023$ & $100.0 \pm 0.0$ & $13.8 \pm 0.8$ & -- & -- \\
+    Q-learning      & $0.9617 \pm 0.0021$ & $100.0 \pm 0.0$ & $13.8 \pm 0.8$ & $128.2 \pm 39.5$ & $2.32 \pm 0.87$ \\
+    SARSA           & $0.9617 \pm 0.0021$ & $100.0 \pm 0.0$ & $13.8 \pm 0.8$ & $124.6 \pm 38.3$ & $1.78 \pm 0.48$ \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\paragraph{What the standard deviations in Table~\ref{tab:results} are, and are not.}
+They are not run-to-run variability. Within any single layout the standard deviation of
+the evaluation metrics across the five agent seeds is exactly zero for both learners: all
+five runs converge to the same optimal policy, and because each layout is deterministic and
+evaluation is greedy, all 100 evaluation episodes of a run are identical. The spread of
+$\pm 0.0021$ in return and $\pm 0.8$ in steps is entirely between layouts, which have
+shortest paths of 13, 14 or 15 steps and therefore optimal returns of 0.964, 0.961 and
+0.958. The same holds for the planners. Only the two training-side columns, convergence and
+training lava rate, carry genuine run-to-run variation. This is why the end-of-training
+comparison cannot separate the methods, and why the rest of this section looks at the
+learning phase instead.
+
+Figure~\ref{fig:curves} shows the 100-episode moving average of the training return per
+layout, averaged over the five agent seeds. SARSA is slightly ahead on some layouts and
+Q-learning on others and the curves overlap heavily, which is the expected picture when a
+pooled comparison is dominated by between-layout differences.
+
+\begin{figure}[tb]
+  \centering
+  \begin{subfigure}{0.305\linewidth}
+    \includegraphics[width=\linewidth]{figures/main_fixed_curves_layout0.png}
+    \caption{Layout seed 0}
+  \end{subfigure}\hfill
+  \begin{subfigure}{0.305\linewidth}
+    \includegraphics[width=\linewidth]{figures/main_fixed_curves_layout1.png}
+    \caption{Layout seed 1}
+  \end{subfigure}\hfill
+  \begin{subfigure}{0.305\linewidth}
+    \includegraphics[width=\linewidth]{figures/main_fixed_curves_layout2.png}
+    \caption{Layout seed 2}
+  \end{subfigure}
+
+  \vspace{0.6em}
+  \begin{subfigure}{0.305\linewidth}
+    \includegraphics[width=\linewidth]{figures/main_fixed_curves_layout3.png}
+    \caption{Layout seed 3}
+  \end{subfigure}\hfill
+  \begin{subfigure}{0.305\linewidth}
+    \includegraphics[width=\linewidth]{figures/main_fixed_curves_layout4.png}
+    \caption{Layout seed 4}
+  \end{subfigure}\hfill
+  \begin{subfigure}{0.305\linewidth}~\end{subfigure}
+  \caption{Main-experiment learning curves: 100-episode moving averages of the training
+  return over the five agent seeds, with a band of $\pm 1$ standard deviation across seeds.
+  The $x$-axis is truncated past each layout's slowest convergence.}
+  \label{fig:curves}
+\end{figure}
+
+\subsection{Separating the two methods: a paired comparison}
+\label{sec:paired}
+Both methods are trained on exactly the same 25 (layout, seed) combinations, so each
+Q-learning run has a natural partner: the SARSA run sharing its layout and seed. Comparing
+partners removes the between-layout spread that dominates the pooled standard deviations. We
+test the differences with a two-sided exact sign test, which assumes nothing about the shape
+of the distribution and only counts how often one method beats its partner; tied pairs are
+excluded.
+
+Table~\ref{tab:paired} gives the result. SARSA converged earlier in 18 of the 25 pairs,
+later in 6 and tied in 1 ($p = 0.023$ on the 24 non-tied pairs), with a median advantage of
+4 episodes, and ended fewer training episodes in lava in 20 of 25 ($p = 0.0015$). The
+direction is consistent across layouts: SARSA was earlier on all five seeds of layouts 0, 2
+and 3. The two exceptions are explainable. Layout 1 is the easiest, with Q-learning
+converging between episodes 103 and 105 against the metric floor of 99, so the metric is
+saturated and the remaining 1--3 episode differences are noise. Layout 4 is by far the most
+variable, with Q-learning convergence ranging from 108 to 280 episodes, and is where most of
+the $\pm 39$ pooled standard deviation originates.
+
+\begin{table}[tb]
+  \centering
+  \caption{Paired comparison over the 25 (layout, seed) pairs. ``SARSA better'' counts the
+  pairs in which SARSA was faster, died less, or earned more; the $p$-value is a two-sided
+  exact sign test on the non-tied pairs. The first two rows have one tied pair each.}
+  \label{tab:paired}
+  \begin{tabular}{lcccc}
+    \toprule
+    \textbf{Quantity} & \textbf{Q-learning} & \textbf{SARSA} &
+    \textbf{SARSA better} & \textbf{$p$} \\
+    \midrule
+    Episodes to converge            & $128.2$ & $124.6$ & 18 of 24 & $0.023$ \\
+    Training lava rate (\%)         & $2.32$  & $1.78$  & 20 of 24 & $0.0015$ \\
+    \midrule
+    Mean training return, first 50 episodes    & $0.6374$ & $0.6769$ & 17 of 25 & $0.108$ \\
+    Mean training return, first 100 episodes   & $0.7849$ & $0.8098$ & 19 of 25 & $0.015$ \\
+    Mean training return, first 150 episodes   & $0.8356$ & $0.8527$ & 18 of 25 & $0.043$ \\
+    Mean training return, all 1{,}000 episodes & $0.9340$ & $0.9375$ & 17 of 25 & $0.108$ \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\paragraph{The advantage belongs to the early learning phase.}
+The lower half of Table~\ref{tab:paired} fixes the budget by averaging the training return
+over the first $N$ episodes of each run. At $N = 100$ SARSA is higher in 19 of 25 pairs
+($p = 0.015$) and at $N = 150$ in 18 of 25 ($p = 0.043$); at $N = 50$ the gap points the same
+way but is not significant, since both methods are still largely exploring. Over the full
+budget the advantage disappears (17 of 25, $p = 0.108$), which is what the identical final
+policies imply: once both have found the optimal route, further episodes only dilute an early
+difference.
+
+Rollouts of the trained agents, clips recorded during training at episodes 10, 50 and 100,
+and the failure cases of Section~\ref{sec:discussion} are on the project website at
+\url{\websiteurl}.
+
+%% ---------------------------------------------------------------------
+\section{Analysis of Design Choices}
+\label{sec:design}
+The eight one-factor experiments use the same five layouts, five agent seeds,
+1{,}000-episode budget and 100-episode evaluation as the main experiment, changing one
+setting and leaving everything else at the values in Table~\ref{tab:hyper}.
+Table~\ref{tab:design} reports success pooled over the 25 runs per method and setting, and
+the mean convergence episode; Figure~\ref{fig:ablation} shows the layout-2 learning curves
+for the factor that mattered most.
+
+\begin{table}[tb]
+  \centering
+  \footnotesize
+  \caption{One-factor design experiments. Success is pooled over five layouts and five
+  agent seeds, 25 runs per method and setting. Convergence means are over the runs that
+  crossed the threshold, averaged per layout and then over layouts; the number of converged
+  runs is given when it is below 25. The default row is the main experiment.}
+  \label{tab:design}
+  \begin{tabular}{llcccc}
+    \toprule
+    & & \multicolumn{2}{c}{\textbf{Q-learning}} & \multicolumn{2}{c}{\textbf{SARSA}} \\
+    \cmidrule(lr){3-4}\cmidrule(lr){5-6}
+    \textbf{Factor} & \textbf{Value} & Success (\%) & Converged at & Success (\%) & Converged at \\
+    \midrule
+    \emph{Default}         & see Table~\ref{tab:hyper} & $100$ & $128.2$ & $100$ & $124.6$ \\
+    \midrule
+    State representation   & egocentric, Eq.~\eqref{eq:ego} & $80$ & $248.1$ (23/25) & $84$ & $171.5$ (23/25) \\
+    Action set             & 7 actions   & $96$  & $130.5$ & $88$  & $141.3$ \\
+    Learning rate $\alpha$ & $0.05$      & $100$ & $148.9$ & $100$ & $144.4$ \\
+                           & $1.0$       & $88$  & $115.4$ & $16$  & $151.3$ (9/25) \\
+    Exploration decay $d$  & $0.8$       & $100$ & $119.6$ & $96$  & $114.2$ \\
+                           & $0.99$      & $100$ & $228.9$ & $96$  & $206.7$ \\
+    Discount $\gamma$      & $0.9$       & $100$ & $155.5$ & $100$ & $157.1$ \\
+    Shaping $\lambda$      & $0$         & $100$ & $198.8$ & $100$ & $179.7$ \\
+    Lava penalty $\eta$    & $0$         & $100$ & $128.2$ & $92$  & $122.1$ \\
+                           & $2.0$       & $100$ & $128.2$ & $100$ & $126.1$ \\
+    Initial $Q_0$          & $0$         & $60$  & $322.3$ (15/25) & $76$ & $245.6$ (19/25) \\
+                           & $1.0$       & $100$ & $616.8$ & $100$ & $509.2$ \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+Two factors cost a large amount of success, and both concern what the agent can tell apart.
+Replacing the exact state with the egocentric codes of Eq.~\eqref{eq:ego} dropped success to
+80\% and 84\% and roughly doubled the convergence episode, with 23 of 25 runs converging. The
+cause is perceptual aliasing: the same four codes occur at positions requiring different
+actions, so one $Q(o,\cdot)$ row must average incompatible requirements. Removing the
+optimism, $Q_0 = 0$, was worse still at 60\% and 76\% success with only 15 and 19 of 25 runs
+converging, because an action whose first sample happened to be poor can be abandoned before
+it is properly tried. More optimism, $Q_0 = 1.0$, restored full success but delayed
+convergence to 617 and 509 episodes, since untried actions stay tied at the top of the table
+and must all be revisited before useful moves separate from wall hits and detours. The
+intermediate $Q_0 = 0.5$ was best of the three: this is the clearest case in our results of a
+design choice with a genuine optimum rather than a direction.
+
+\begin{figure}[tb]
+  \centering
+  \includegraphics[width=0.92\linewidth]{figures/design_state_repr_layout2.png}
+  \caption{The design choice with the largest effect on success: the exact
+  $(x,y,\mathrm{dir})$ state against the four egocentric codes of Eq.~\eqref{eq:ego}, on
+  layout seed 2. Q-learning is on the left and SARSA on the right, the default is drawn in
+  black, and curves are 100-episode moving averages of the training return averaged over the
+  five agent seeds. The equivalent figures for all eight factors and all five layouts are on
+  the project website.}
+  \label{fig:ablation}
+\end{figure}
+
+The remaining factors changed how fast learning happened rather than whether it succeeded.
+A small learning rate, $\alpha = 0.05$, stayed fully reliable but needed more visits, since
+each absorbs only 5\% of the TD error. Slow exploration decay, $d = 0.99$, keeps
+$\varepsilon$ above its floor for about $\lceil \ln(0.05)/\ln(0.99) \rceil = 299$ episodes
+instead of 29 and roughly doubled the convergence episode, while the faster $d = 0.8$ reaches
+the floor in 14 and was slightly quicker than the default. Lowering $\gamma$ to 0.9 preserved
+full success but slowed convergence, since a reward $k$ steps ahead is discounted by
+$\gamma^{k}$ and the relevant $k$ here is 13--15. Removing the shaping term also preserved
+success while costing about 55 episodes, confirming that the dense signal of
+Eq.~\eqref{eq:potential} mainly helps before the goal has first been reached. The 7-action
+set cost a little success for both methods, as expected when four of the seven actions do
+nothing and a random exploratory move is useful one time in seven rather than one in three.
+
+Two results point specifically at SARSA's target, and both support the mechanism of
+Section~\ref{sec:paired}. At $\alpha = 1$ every update discards the previous estimate and
+copies a single sample: this cost Q-learning 12 points of success but sent SARSA to 16\%
+with only 9 of 25 runs converging, because by Eq.~\eqref{eq:starget} SARSA's target contains
+the sampled exploratory action and so writes a noisy value into the table in full, whereas
+Q-learning's maximum is comparatively stable. Removing the lava penalty likewise left
+Q-learning at 100\% but dropped SARSA to 92\%, and doubling it to $\eta = 2$ added nothing:
+only SARSA's target carries the exploratory trajectories that end in lava, so only SARSA
+needs that terminal target to be explicitly negative. Finally, these experiments vary one
+factor at a time and so do not capture interactions; during the manual search combinations
+repeatedly failed harder than either factor alone, for instance a high $\alpha$ together
+with prolonged exploration.
+
+%% ---------------------------------------------------------------------
+\section{Discussion}
+\label{sec:discussion}
+The final greedy policies are identical in every measured respect, so the interesting
+question is not which method is better but where a difference is observable at all. It lives
+in the learning phase, and finding it requires a paired comparison rather than a pooled one.
+Pooled over 25 runs the convergence gap is 3.6 episodes against standard deviations of 38 and
+39, which looks like noise; paired run by run the same data put SARSA ahead in 18 of 24
+non-tied pairs and dying less often in 20 of 24 ($p = 0.023$ and $p = 0.0015$). The pooled
+standard deviation is the wrong yardstick here because it is dominated by the layouts
+differing in difficulty rather than by run-to-run variation.
+
+The mechanism is the one the update rules predict. Q-learning's target,
+Eq.~\eqref{eq:qtarget}, assumes the best estimated continuation will be taken; SARSA's,
+Eq.~\eqref{eq:starget}, uses the action its $\varepsilon$-greedy policy actually sampled.
+Next to the barrier that sampled action is sometimes the forward step that ends the episode,
+so SARSA's values carry the cost of its own exploration while Q-learning's do not. Two
+independent ablations point the same way, SARSA being the only method hurt by removing the
+lava penalty and the only one badly hurt by $\alpha = 1$; and consistently with an
+exploration-phase effect, the advantage is measurable at 100 episodes and gone by 1{,}000.
+
+\paragraph{Failure cases.}
+Under the default settings our agents do not fail: every run on every layout reached the
+optimal policy. They fail when a design choice is changed, and the website shows two such
+cases as video. With $\alpha = 1$ the route is still unstable at training episode 500, and
+the SARSA clip is visibly worse than the Q-learning one, matching the 16\% against 88\%
+success in Table~\ref{tab:design}. With $Q_0 = 0$ the greedy policy never finds the opening
+on the recorded seed even after the full budget. The website also shows the random agent
+walking into the lava within a few steps, the behaviour behind its 96.6\% lava rate.
+
+\paragraph{Limitations.}
+The study covers five fixed N1 layouts, five agent seeds and a 1{,}000-episode budget, and
+each policy is trained and evaluated on the same single layout, so nothing here measures
+generalisation: the 100\% success is not a claim about N2 or N3 crossings, and the egocentric
+ablation is the only hint at how much harder a position-independent policy would be. The
+state omits elapsed time even though the horizon is finite and the reward of
+Eq.~\eqref{eq:reward} depends on the step count, so the process we learn on is not strictly
+Markov; this costs nothing here, because the optimal policy is the shortest path either way,
+but it is a simplification, and it is also why value iteration is a shortest-path reference
+rather than an exact solution. Finally, the convergence metric has a floor of 99 episodes by
+construction, so its values are offsets from that floor rather than elapsed learning time.
+
+\paragraph{Next steps.}
+The clearest extension is to train across several layouts and evaluate on held-out ones,
+which turns the egocentric ablation from a curiosity into the central question, since a
+position-based table cannot generalise at all. Beyond that: N2 and N3 crossings, adding
+elapsed time to the state, and comparing expected SARSA, Double Q-learning and $n$-step TD,
+all of which modify exactly the part of the target our results identify as the operative
+difference.
+
+%% ---------------------------------------------------------------------
+\section{Conclusion}
+On five layouts of \environment, tabular Q-learning and SARSA both reached 100\% greedy
+success after 1{,}000 training episodes per run, with a return of $0.9617 \pm 0.0021$ in
+$13.8 \pm 0.8$ steps, matching BFS and value iteration exactly; within a layout the spread
+across agent seeds is zero. Their difference is in the policy used by the TD target:
+Q-learning bootstraps from the maximum next-state value, SARSA from the next
+$\varepsilon$-greedy action actually sampled. Compared pair by pair on the same layout and
+seed, SARSA converged earlier in 18 of 24 non-tied runs ($p = 0.023$, median 4 episodes) and
+ended fewer training episodes in lava in 20 of 24 ($p = 0.0015$, $1.78\%$ against $2.32\%$),
+and its mean training return over the first 100 episodes was higher in 19 of 25 runs
+($p = 0.015$). The advantage is a property of the exploration phase and vanishes over the
+full budget. Of the eight design choices we varied, the state representation and the initial
+$Q$-value dominate, each costing 20--40 percentage points of success when changed, while the
+learning rate, exploration decay, discount and shaping term mainly change how fast the
+optimal policy is found.
+
+%% ---------------------------------------------------------------------
+\bibliographystyle{plain}
+\bibliography{references}
+
+%% ---------------------------------------------------------------------
+\appendix
+\section{Team Contributions}
+\begin{tabular}{lp{0.6\linewidth}}
+  \toprule
+  \textbf{Member} & \textbf{Contribution} \\
+  \midrule
+  Ada Ela Doğrusöz & Source code and report \\
+  Yaz Çakır & Source code and GitHub repository \\
+  Hurşit Melek & Source code and project website \\
+  \bottomrule
+\end{tabular}
+
+\section{AI Use Declaration}
+\begin{tabular}{p{0.34\linewidth}p{0.56\linewidth}}
+  \toprule
+  \textbf{AI tool(s) used} & ChatGPT, Claude. \\
+  \midrule
+  \textbf{Purpose of use} & Drafting and refactoring the source code; drafting and revising
+  this report and the project website; and deriving the paired statistical comparison
+  reported in Section~\ref{sec:paired} from our own result files. All experiments were run
+  by us, and every number in this report comes from the result files in the repository. \\
+  \midrule
+  \textbf{Review and responsibility} & We declare that we have reviewed the content
+  generated by artificial intelligence, made the necessary revisions, and are responsible
+  for the accuracy and academic integrity of the submitted work. \\
+  \midrule
+  \textbf{Students' full names} & Ada Ela Doğrusöz, Yaz Çakır, Hurşit Melek \\
+  \midrule
+  \textbf{Date and signatures} & \\
+  \bottomrule
+\end{tabular}
+
+\end{document}
