@@ -325,22 +325,26 @@ clip shows the episode number, the current $\varepsilon$ and how the episode end
 **Early — training episodes 10–12.** Exploration is still near 39%, the agent mostly
 wanders, and the lava ends episodes quickly.
 
-> ⬇️ *Drag `docs/videos/mainexperiment_training/L2_main_sarsa_training_seed0_budget1000_train_ep10_to12.mp4` *
+> https://github.com/user-attachments/assets/86115ba8-ac7f-4164-b3b4-6c97e0b13c1e
 
 **Middle — training episodes 50–52.** $\varepsilon$ has reached its 0.05 floor and a route
 is forming, but detours remain.
 
-> ⬇️ *Drag `docs/videos/mainexperiment_training/L2_main_sarsa_training_seed0_budget1000_train_ep50_to52.mp4` *
+> https://github.com/user-attachments/assets/fbaaaf3f-c463-402a-8476-ebf27acd896e
 
 **Final — greedy, after all 1,000 episodes.** 14 steps, the same length BFS finds with full
 knowledge of the map.
 
-> ⬇️ *Drag `docs/videos/mainexperiment_aftertraining/L2_main_sarsa_greedy_seed0_budget1000_greedy_episodes1.mp4` *
+> https://github.com/user-attachments/assets/92f2a83d-ed0d-405f-ba34-706630eb9ad9
+
+
 
 **For contrast — the random agent**, three episodes on the same layout. It reaches the goal
 in 2.1% of episodes and ends 96.6% of them in the lava.
 
-> ⬇️ *Drag `docs/videos/randomagent_failure/L2_main_random_greedy_seed0_no_training_greedy_episodes3.mp4` *
+> https://github.com/user-attachments/assets/bf0d3c3c-1049-4f20-9c16-eafa289c92e7
+
+
 
 All 21 clips — both methods, all five layouts, and the failure cases caused by
 $\alpha = 1$ and $Q_0 = 0$ — are in [`docs/videos/`](docs/videos/) and play on the
